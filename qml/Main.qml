@@ -324,7 +324,7 @@ ApplicationWindow {
                     }
                     Head { text: app.s.network }
                     NSlider { id: regions; Layout.fillWidth: true; label: app.s.regions; from: 1; to: 5; value: 3; onMoved: (v) => value = v }
-                    NSlider { id: per; Layout.fillWidth: true; label: app.s.per; from: 4; to: 14; value: 6; onMoved: (v) => value = v }
+                    NSlider { id: per; Layout.fillWidth: true; label: app.s.per; from: 4; to: 14; value: 9; onMoved: (v) => value = v }
                     NButton { Layout.fillWidth: true; glyph: "network"; text: app.s.generate; onClicked: app.generate(regions.value, per.value) }
                     RowLayout {
                         NButton { Layout.fillWidth: true; text: app.s.save; onClicked: app.save() }
