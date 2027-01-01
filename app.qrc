@@ -10,6 +10,7 @@
         <file>qml/NSlider.qml</file>
         <file>qml/Panel.qml</file>
         <file>qml/Icon.qml</file>
+        <file>qml/NCombo.qml</file>
         <file>qml/Theme.qml</file>
         <file>qml/qmldir</file>
     </qresource>

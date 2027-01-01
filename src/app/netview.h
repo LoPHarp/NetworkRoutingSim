@@ -37,5 +37,8 @@ private:
     QPointF toWorld(QPointF s) const { return (s - pan_) / zoom_; }
     int nodeAt(QPointF s) const;
     int linkAt(QPointF s) const;
+    int packetAt(QPointF s) const;
+    QPointF packetPos(const net::Packet &p, double *share = nullptr) const;
+    double scale() const { return std::clamp(zoom_ * 1.6, 0.95, 1.7); }
     void glow(QPainter *p, QPointF at, double radius, QColor color, double strength = 1);
 };

@@ -97,6 +97,67 @@ int main()
         run(s, 20000);
         CHECK((s.routes(1).pathTo(4) == std::vector<int>{1, 2, 4}));
     }
+    for (Protocol proto : {Protocol::Ospf, Protocol::Rip}) {   // devices, addresses, ping, traceroute
+        std::mt19937 rng(5);
+        Sim s(1);
+        s.net.generate(3, 6, rng, true);
+        s.reset();
+        s.setProtocol(proto);
+        const int pc1 = s.net.find("PC1"), srv = s.net.find("srv3");
+        CHECK(pc1 && srv && s.net.nodes.size() == 30);
+        CHECK(s.net.ip(pc1) == "192.168.1.10" && s.net.find("192.168.1.10") == pc1);
+        CHECK(s.net.gateway(pc1) && s.net.node(s.net.gateway(pc1))->type == Device::Router);
+        const auto way = s.path(pc1, srv);
+        CHECK(way.size() > 3);
+        for (size_t i = 1; i + 1 < way.size(); ++i) CHECK(!s.net.node(way[i])->host());
+        CHECK(s.send(pc1, srv, Mode::Virtual, 4000, 250, 4));
+        run(s);
+        CHECK(last(s).ok);
+        auto first = [&](int id) {
+            for (int i = 0; i < 2000; ++i) {
+                s.step(16);
+                for (const auto &e : s.events)
+                    if (e.flow == id && (e.type == Ev::Reply || e.type == Ev::TimeExceeded || e.type == Ev::ProbeLost)) {
+                        const Event copy = e;
+                        s.events.clear();
+                        return copy;
+                    }
+                s.events.clear();
+            }
+            return Event{Ev::FlowFail};
+        };
+        const Event hop = first(s.probe(pc1, srv, 1));
+        CHECK(hop.type == Ev::TimeExceeded && hop.a == s.net.gateway(pc1));
+        const Event pong = first(s.probe(pc1, srv));
+        CHECK(pong.type == Ev::Reply && pong.a == srv && pong.value > 0);
+        Network copy;
+        CHECK(copy.fromJson(s.net.toJson()) && copy.name(pc1) == "PC1");
+    }
+    {   // RIP picks fewer hops, learns from scratch and recovers from a cut
+        Sim s(2);
+        s.net.clear();
+        for (int i = 0; i < 5; ++i) s.net.addNode(i * 10, 0);
+        s.net.addLink(1, 2, 1, false);
+        s.net.addLink(2, 3, 1, false);
+        s.net.addLink(3, 5, 1, false);
+        s.net.addLink(1, 4, 20, false);
+        s.net.addLink(4, 5, 20, false);
+        s.reset();
+        s.setProtocol(Protocol::Rip);
+        CHECK((s.path(1, 5) == std::vector<int>{1, 4, 5}));
+        s.relearn();
+        CHECK(s.path(1, 5).empty());
+        auto wait = [&](double ms) { for (double t = 0; t < ms; t += 16) { s.step(16); s.events.clear(); } };
+        wait(30000);
+        CHECK((s.path(1, 5) == std::vector<int>{1, 4, 5}));
+        CHECK(!s.converging() && s.routingBytes > 0);
+        s.setLinkUp(s.net.between(4, 5)->id, false);
+        wait(30000);
+        CHECK((s.path(1, 5) == std::vector<int>{1, 2, 3, 5}));
+        s.setNodeUp(5, false);
+        wait(60000);
+        CHECK(s.path(1, 5).empty());   // counting to infinity ends
+    }
     {   // generator and file format; stress with load metric and random cuts
         std::mt19937 rng(3);
         for (int round = 0; round < 20; ++round) {

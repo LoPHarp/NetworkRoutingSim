@@ -16,6 +16,7 @@ class Chart : public QQuickPaintedItem {
     Q_PROPERTY(QString nameB MEMBER nameB_ NOTIFY changed)
     Q_PROPERTY(QVariantList labels MEMBER labels_ NOTIFY changed)
     Q_PROPERTY(bool bars MEMBER bars_ NOTIFY changed)
+    Q_PROPERTY(bool pair MEMBER pair_ NOTIFY changed)
     Q_PROPERTY(QColor colorA MEMBER colorA_ NOTIFY changed)
     Q_PROPERTY(QColor colorB MEMBER colorB_ NOTIFY changed)
 public:
@@ -31,7 +32,7 @@ public:
         p->setRenderHint(QPainter::Antialiasing);
         const double w = width(), h = height();
         p->setFont(font("IBM Plex Sans", 12, true));
-        p->setPen(QColor(248, 250, 252));
+        p->setPen(QColor(234, 244, 255));
         p->drawText(QRectF(10, 6, w - 20, 16), Qt::AlignLeft | Qt::AlignVCenter, title_);
 
         // legend with the latest value of each line
@@ -56,27 +57,34 @@ public:
         p->setFont(font("JetBrains Mono", 9));
         for (int i = 0; i <= 3; ++i) {
             const double y = r.bottom() - r.height() * i / 3;
-            p->setPen(QPen(QColor(71, 85, 105, 90), 1, i ? Qt::DashLine : Qt::SolidLine));
+            p->setPen(QPen(QColor(70, 100, 150, 60), 1, i ? Qt::DashLine : Qt::SolidLine));
             p->drawLine(QPointF(r.left(), y), QPointF(r.right(), y));
-            p->setPen(QColor(148, 163, 184));
+            p->setPen(QColor(142, 166, 207));
             p->drawText(QRectF(0, y - 7, r.left() - 5, 14), Qt::AlignRight | Qt::AlignVCenter, number(top * i / 3));
         }
         if (a_.isEmpty()) return;
 
         if (bars_) {
-            const double slot = r.width() / std::max<int>(6, a_.size());
+            const double slot = r.width() / std::max<int>(pair_ ? 2 : 6, a_.size());
             for (int i = 0; i < a_.size(); ++i) {
                 const double bh = r.height() * a_[i].toDouble() / top;
                 const QRectF bar(r.left() + slot * i + slot * 0.2, r.bottom() - bh, slot * 0.6, bh);
                 QLinearGradient g(bar.topLeft(), bar.bottomLeft());
-                g.setColorAt(0, colorA_);
-                QColor low = colorA_;
+                const QColor top_ = pair_ && i % 2 ? colorB_ : colorA_;
+                g.setColorAt(0, top_);
+                QColor low = top_;
                 low.setAlphaF(0.15);
                 g.setColorAt(1, low);
                 p->setPen(Qt::NoPen);
                 p->setBrush(g);
                 p->drawRoundedRect(bar, 3, 3);
-                p->setPen(QColor(148, 163, 184));
+                p->setPen(QColor(142, 166, 207));
+                if (pair_) {
+                    p->setPen(QColor(234, 244, 255));
+                    p->drawText(QRectF(r.left() + slot * i - 5, bar.top() - 13, slot + 10, 12), Qt::AlignCenter,
+                                number(a_[i].toDouble()));
+                    p->setPen(QColor(142, 166, 207));
+                }
                 if (i < labels_.size())
                     p->drawText(QRectF(r.left() + slot * i - 5, r.bottom() + 3, slot + 10, 12), Qt::AlignCenter,
                                 labels_[i].toString());
@@ -87,7 +95,7 @@ public:
         const bool live = labels_.isEmpty();
         const int n = live ? 80 : int(labels_.size());
         if (!live) {
-            p->setPen(QColor(148, 163, 184));
+            p->setPen(QColor(142, 166, 207));
             for (int i = 0; i < n; i += 2)
                 p->drawText(QRectF(r.left() + r.width() * i / (n - 1) - 20, r.bottom() + 3, 40, 12), Qt::AlignCenter,
                             labels_[i].toString());
@@ -157,6 +165,6 @@ private:
 
     QString title_, nameA_, nameB_;
     QVariantList a_, b_, labels_;
-    bool bars_ = false;
-    QColor colorA_{56, 189, 248}, colorB_{244, 114, 182};
+    bool bars_ = false, pair_ = false;
+    QColor colorA_{45, 226, 230}, colorB_{255, 61, 142};
 };

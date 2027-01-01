@@ -1,5 +1,6 @@
 singleton Theme 1.0 Theme.qml
 Icon 1.0 Icon.qml
+NCombo 1.0 NCombo.qml
 NButton 1.0 NButton.qml
 NSlider 1.0 NSlider.qml
 Panel 1.0 Panel.qml

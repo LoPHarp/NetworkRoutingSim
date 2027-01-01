@@ -8,8 +8,16 @@
 #include <QPointF>
 #include <deque>
 
-// A short visual effect on the map.
-struct Burst { QPointF at; double born; bool good; };
+// A device lights up when something happens to it.
+enum class Flash { Delivered, Passed, Lost };
+struct Glow { Flash kind; double born; };
+
+// A running ping or traceroute typed into the console.
+struct Job {
+    int from = 0, to = 0, seq = 0, count = 4, waiting = 0, got = 0;
+    bool trace = false, active = false;
+    double nextAt = 0, best = 1e9, worst = 0, sum = 0;
+};
 
 class Controller : public QObject {
     Q_OBJECT
@@ -37,18 +45,46 @@ class Controller : public QObject {
     Q_PROPERTY(QVariantMap live READ live NOTIFY statsChanged)
     Q_PROPERTY(QVariantMap analysis READ analysis NOTIFY analysisChanged)
     Q_PROPERTY(QVariantMap counters READ counters NOTIFY statsChanged)
+    Q_PROPERTY(int protocol READ protocol WRITE setProtocol NOTIFY paramsChanged)
+    Q_PROPERTY(bool zones MEMBER zones_ NOTIFY paramsChanged)
+    Q_PROPERTY(bool addresses MEMBER addresses_ NOTIFY paramsChanged)
+    Q_PROPERTY(QVariantList devices READ devices NOTIFY devicesChanged)
+    Q_PROPERTY(int srcIndex READ srcIndex WRITE setSrcIndex NOTIFY paramsChanged)
+    Q_PROPERTY(int dstIndex READ dstIndex WRITE setDstIndex NOTIFY paramsChanged)
+    Q_PROPERTY(QStringList console READ console NOTIFY consoleChanged)
+    Q_PROPERTY(QString prompt READ prompt NOTIFY consoleChanged)
+    Q_PROPERTY(QVariantMap packet READ packet NOTIFY packetChanged)
+    Q_PROPERTY(QVariantMap compare READ compareData NOTIFY compareChanged)
 
 public:
     explicit Controller(QObject *parent = nullptr);
 
     net::Sim sim;
-    std::vector<Burst> bursts;
+    std::map<int, Glow> glows;
+    int inspected() const { return packet_.value("uid").toInt(); }
+    bool zones() const { return zones_; }
+    bool addresses() const { return addresses_; }
     // Dijkstra played step by step
     net::Routes explainRoutes;
     double explainStart = -1;
     double clock() const { return wall_.elapsed() / 1000.0; }
 
     QVariantMap strings() const;
+    int protocol() const { return int(sim.protocol()); }
+    void setProtocol(int p);
+    QVariantList devices() const;
+    int srcIndex() const { return indexOf(src_); }
+    int dstIndex() const { return indexOf(dst_); }
+    void setSrcIndex(int i);
+    void setDstIndex(int i);
+    QStringList console() const { return console_; }
+    QString prompt() const;
+    QVariantMap packet() const { return packet_; }
+    QVariantMap compareData() const { return compare_; }
+    void inspect(int uid);
+    Q_INVOKABLE void closePacket();
+    Q_INVOKABLE void command(const QString &line);
+    Q_INVOKABLE void runCompare();
     int errors() const { return sim.errorPercent; }
     int metric() const { return int(sim.metric); }
     int selectedNode() const { return selNode_; }
@@ -90,6 +126,10 @@ signals:
     void selectionChanged();
     void statsChanged();
     void analysisChanged();
+    void devicesChanged();
+    void consoleChanged();
+    void packetChanged();
+    void compareChanged();
     void frame();
     void topologyReset();
 
@@ -109,6 +149,18 @@ private:
     double sampleClock_ = 0, trafficClock_ = 0, chaosClock_ = 0, uiClock_ = 0;
     std::deque<double> useful_, overhead_, delay_, okRate_, lostRate_;
 
+    bool zones_ = true, addresses_ = false;
+    QStringList console_;
+    QVariantMap packet_, compare_;
+    Job job_;
+    std::vector<int> order() const;
+    int indexOf(int id) const;
+    int consoleDevice() const;
+    void print(const QString &line);
+    void runJob();
+    void jobEvent(const net::Event &e);
+    QString nameOf(int id) const { return QString::fromStdString(sim.net.name(id)); }
+    QString ipOf(int id) const { return QString::fromStdString(sim.net.ip(id)); }
     void drain();
     void sample(double span);
     void recompute();

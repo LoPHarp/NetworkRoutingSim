@@ -11,6 +11,12 @@ int Flow::payload(int seq) const
     return seq == total ? message - (total - 1) * room : room;
 }
 
+static bool routing(const Packet &p) { return p.kind == Kind::Lsa || p.kind == Kind::Rip; }
+static bool probing(const Packet &p)
+{
+    return p.kind == Kind::Echo || p.kind == Kind::EchoReply || p.kind == Kind::TimeExceeded;
+}
+
 Sim::Sim(unsigned seed) : rng_(seed) {}
 
 LinkState Sim::truth(const Link &l, int cost)
@@ -28,6 +34,9 @@ void Sim::reset()
     sample_ = {};
     now = 0;
     loadClock_ = 0;
+    routingBytes = 0;
+    lastChange = 0;
+    probes_.clear();
     int top = 0;
     for (const auto &l : net.links) top = std::max(top, l.id);
     for (const auto &l : net.links) { lsaSeq_[l.id] = 1; advertised_[l.id] = l.weight; }
@@ -36,10 +45,17 @@ void Sim::reset()
         db.assign(top + 1, {});
         for (const auto &l : net.links) db[l.id] = truth(l, l.weight);
     }
+    ripInit(true);
 }
 
 void Sim::relearn()
 {
+    lastChange = now;
+    if (protocol_ == Protocol::Rip) {
+        ripInit(false);
+        flooding_ = true;
+        return;
+    }
     for (auto &[id, db] : db_) std::fill(db.begin(), db.end(), LinkState{});
     cache_.clear();
     flooding_ = true;
@@ -49,6 +65,9 @@ void Sim::relearn()
 const std::vector<LinkState> &Sim::database(int node) const
 {
     static const std::vector<LinkState> empty;
+    const Node *n = net.node(node);
+    if (n && n->host())   // a computer only knows its gateway, which knows the rest
+        if (const int g = net.gateway(node)) node = g;
     auto it = db_.find(node);
     return it == db_.end() ? empty : it->second;
 }
@@ -79,6 +98,21 @@ void Sim::announce(int linkId)
     ++lsaSeq_[linkId];
     const LinkState s = truth(*l, advertised_[linkId]);
     flooding_ = true;
+    if (protocol_ == Protocol::Rip) {   // both ends notice and fix their own tables
+        lastChange = now;
+        for (int end : {l->a, l->b}) {
+            if (!net.node(end)->up) continue;
+            bool changed = false;
+            for (auto &[dst, e] : rip_[end])
+                if (e.via == l->other(end) && !net.usable(*l) && e.hops < RipInfinity) {
+                    e.hops = RipInfinity;
+                    changed = true;
+                }
+            ripConnected(end);
+            if (changed || net.usable(*l)) ripChanged(end);
+        }
+        return;
+    }
     for (int end : {l->a, l->b})
         if (net.node(end)->up) learn(end, linkId, s, 0);
 }
@@ -89,11 +123,12 @@ void Sim::learn(int nodeId, int linkId, const LinkState &s, int except)
     if (linkId >= int(db.size())) db.resize(linkId + 1);
     if (db[linkId].known && db[linkId].seq >= s.seq) return;
     db[linkId] = s;
-    cache_.erase(nodeId);
+    cache_.clear();
+    lastChange = now;
     for (int id : net.linksOf(nodeId)) {
         const Link *l = net.link(id);
         const int to = l->other(nodeId);
-        if (to == except || !net.usable(*l)) continue;
+        if (to == except || !net.usable(*l) || net.node(to)->host()) continue;
         Packet p;
         p.kind = Kind::Lsa;
         p.bytes = LsaBytes;
@@ -116,7 +151,8 @@ bool Sim::enqueue(Packet p, int from, int to, double at)
     p.to = to;
     p.link = l->id;
     p.ready = at;
-    if (p.kind == Kind::Lsa) {
+    if (!p.uid) p.uid = nextUid_++;
+    if (routing(p)) {
         ++lsaInAir_;
         q.push_front(p);   // routing messages go first and are never refused
     } else {
@@ -138,7 +174,7 @@ void Sim::transmit()
             --queuedTotal_;
             const Link *l = net.link(p.link);
             if (!l || !net.usable(*l)) {
-                if (p.kind == Kind::Lsa) --lsaInAir_;
+                if (routing(p)) --lsaInAir_;
                 drop(p, Drop::Down, start);
                 continue;
             }
@@ -146,13 +182,14 @@ void Sim::transmit()
             busy_[key] = start + tx;
             busyTime_[l->id] += tx / (l->half ? 1.0 : 2.0);
             linkBytes[l->id] += p.bytes;
+            if (routing(p)) routingBytes += p.bytes;
             const int useful = p.kind == Kind::Data ? p.bytes - HeaderBytes : 0;
             sample_.payload += useful;
             sample_.service += p.bytes - useful;
             p.depart = start;
             p.arrive = start + tx + l->weight * PropagationMsPerWeight;
             // routing messages are protected, everything else can be hit by noise
-            p.lostAt = (p.kind != Kind::Lsa && int(rng_() % 100) < errorPercent)
+            p.lostAt = (!routing(p) && int(rng_() % 100) < errorPercent)
                            ? 0.25 + double(rng_() % 50) / 100.0 : -1;
             flying.push_back(p);
         }
@@ -168,8 +205,9 @@ Flow *Sim::flow(int id)
 
 void Sim::drop(const Packet &p, Drop why, double time)
 {
-    if (p.kind == Kind::Lsa) return;
+    if (routing(p)) return;
     ++sample_.lost;
+    if (probing(p)) return;   // the sender notices by timeout
     Flow *f = flow(p.flow);
     events.push_back({Ev::Lost, time, p.flow, p.kind == Kind::Data ? p.seq : 0, p.to ? p.to : p.src, why,
                       !f || f->quiet});
@@ -186,7 +224,7 @@ void Sim::forward(Packet p, int at, double time)
     if (!p.route.empty()) {
         if (p.hop + 1 < p.route.size()) next = p.route[++p.hop];
     } else {
-        next = routes(at).nextHop(at, p.dst);
+        next = nextHop(at, p.dst);
     }
     if (!next) { p.to = at; drop(p, Drop::NoRoute, time); return; }
     enqueue(p, at, next, time);
@@ -197,15 +235,33 @@ void Sim::arrive(Packet p)
     const double t = p.arrive;
     const Node *n = net.node(p.to);
     const Link *l = net.link(p.link);
-    if (p.kind == Kind::Lsa) {
+    if (routing(p)) {
         --lsaInAir_;
-        if (n && l && net.usable(*l)) learn(p.to, p.about, p.state, p.from);
+        if (n && l && net.usable(*l)) {
+            if (p.kind == Kind::Lsa) learn(p.to, p.about, p.state, p.from);
+            else ripReceive(p);
+        }
         return;
     }
     if (!n || !l || !net.usable(*l)) { drop(p, Drop::Down, t); return; }
     if (p.to != p.dst) {
-        if (--p.ttl <= 0) { drop(p, Drop::Ttl, t); return; }
+        if (n->host()) { drop(p, Drop::NoRoute, t); return; }
+        if (n->type == Device::Router && --p.ttl <= 0) {
+            if (p.kind == Kind::Echo) sendProbeReply(p, p.to, Kind::TimeExceeded);
+            else drop(p, Drop::Ttl, t);
+            return;
+        }
+        events.push_back({Ev::Passed, t, p.flow, p.to, 0, Drop::Noise, true});
         forward(p, p.to, t);
+        return;
+    }
+    if (p.kind == Kind::Echo) { sendProbeReply(p, p.to, Kind::EchoReply); return; }
+    if (p.kind == Kind::EchoReply || p.kind == Kind::TimeExceeded) {
+        auto it = probes_.find(p.flow);
+        if (it == probes_.end()) return;
+        events.push_back({p.kind == Kind::EchoReply ? Ev::Reply : Ev::TimeExceeded, t, p.flow, p.src, p.ttl,
+                          Drop::Noise, false, t - it->second.sent});
+        probes_.erase(it);
         return;
     }
     Flow *f = flow(p.flow);
@@ -324,7 +380,7 @@ int Sim::send(int src, int dst, Mode mode, int message, int mtu, int window, boo
     f.total = (message + mtu - HeaderBytes - 1) / (mtu - HeaderBytes);
     f.quiet = quiet;
     f.start = f.nextAt = now;
-    f.path = routes(src).pathTo(dst);
+    f.path = path(src, dst);
     if (f.path.size() < 2) return 0;
     if (flows.size() > 400)
         flows.erase(std::remove_if(flows.begin(), flows.end(), [](const Flow &x) { return x.done; }),
@@ -350,7 +406,7 @@ void Sim::stopFlows()
     for (auto &f : flows) { f.done = true; f.waiting.clear(); }
     flows.clear();
     // routing messages stay: without them some routers would keep an old map
-    auto data = [](const Packet &p) { return p.kind != Kind::Lsa; };
+    auto data = [](const Packet &p) { return !routing(p); };
     flying.erase(std::remove_if(flying.begin(), flying.end(), data), flying.end());
     for (auto &[key, q] : queue_) {
         const size_t before = q.size();
@@ -375,6 +431,11 @@ void Sim::setNodeUp(int nodeId, bool up)
     n->up = up;
     events.push_back({up ? Ev::NodeUp : Ev::NodeDown, now, 0, nodeId, 0});
     for (int id : net.linksOf(nodeId)) announce(id);
+    if (up && protocol_ == Protocol::Rip) {
+        rip_[nodeId].clear();
+        ripConnected(nodeId);
+        ripChanged(nodeId);
+    }
     if (up) {   // a router that comes back gets the database from a neighbour
         for (int id : net.linksOf(nodeId)) {
             const Link *l = net.link(id);
@@ -398,7 +459,7 @@ int Sim::queued(int linkId) const
         auto it = queue_.find({linkId, dir});
         if (it != queue_.end())
             n += int(std::count_if(it->second.begin(), it->second.end(),
-                                   [](const Packet &p) { return p.kind != Kind::Lsa; }));
+                                   [](const Packet &p) { return !routing(p); }));
     }
     return n;
 }
@@ -423,7 +484,7 @@ void Sim::updateLoad()
         const double used = std::min(1.0, busyTime_[l.id] / span);
         linkLoad[l.id] = 0.5 * linkLoad[l.id] + 0.5 * used;
         busyTime_[l.id] = 0;
-        if (metric == Metric::Load) {
+        if (metric == Metric::Load && protocol_ == Protocol::Ospf) {
             // a busy cable announces a higher price, so new traffic goes around it
             const int cost = int(std::lround(l.weight * (1 + 3 * linkLoad[l.id]) + queued(l.id)));
             if (std::abs(cost - advertised_[l.id]) >= std::max(3, advertised_[l.id] / 4)) {
@@ -472,7 +533,7 @@ void Sim::step(double dt)
             if (when <= now) late.push_back(seq);
         if (late.empty()) continue;
         // before sending again, check that the circuit is still the best path
-        const std::vector<int> path = routes(f.src).pathTo(f.dst);
+        const std::vector<int> path = this->path(f.src, f.dst);
         bool broken = false;
         for (size_t k = 0; k + 1 < f.path.size(); ++k) {
             const Link *l = net.between(f.path[k], f.path[k + 1]);
@@ -509,9 +570,226 @@ void Sim::step(double dt)
         }
     }
     if (now - loadClock_ >= 500) updateLoad();
-    if (flooding_ && lsaInAir_ == 0) {
+    if (protocol_ == Protocol::Rip) ripTick();
+    for (auto it = probes_.begin(); it != probes_.end();) {
+        if (now - it->second.sent < ProbeTimeoutMs) { ++it; continue; }
+        events.push_back({Ev::ProbeLost, now, it->first, it->second.dst});
+        it = probes_.erase(it);
+    }
+    if (flooding_ && (protocol_ == Protocol::Ospf ? lsaInAir_ == 0 : now - lastChange > 1.5 * RipPeriodMs)) {
         flooding_ = false;
         if (metric != Metric::Load) events.push_back({Ev::Converged, now});
+    }
+}
+
+bool Sim::idle() const
+{
+    if (activeFlows() || !probes_.empty()) return false;
+    for (const auto &p : flying)
+        if (protocol_ == Protocol::Ospf || !routing(p)) return false;
+    return protocol_ == Protocol::Rip || queuedTotal_ == 0;
+}
+
+bool Sim::converging() const { return flooding_; }
+
+void Sim::setProtocol(Protocol p)
+{
+    if (p == protocol_) return;
+    stopFlows();
+    flying.clear();
+    queue_.clear();
+    probes_.clear();
+    queuedTotal_ = lsaInAir_ = 0;
+    flooding_ = false;
+    protocol_ = p;
+    // the new protocol starts with what it would know after running for a while
+    for (auto &[id, db] : db_)
+        for (const auto &l : net.links)
+            if (l.id < int(db.size())) db[l.id] = truth(l, advertised_[l.id]);
+    cache_.clear();
+    ripInit(true);
+}
+
+int Sim::nextHop(int at, int dst)
+{
+    const Node *n = net.node(at);
+    if (!n || at == dst) return 0;
+    if (n->host()) {   // everything goes to the one cable it has
+        for (int id : net.linksOf(at))
+            if (net.usable(*net.link(id))) return net.link(id)->other(at);
+        return 0;
+    }
+    if (protocol_ == Protocol::Ospf) return routes(at).nextHop(at, dst);
+    auto t = rip_.find(at);
+    if (t == rip_.end()) return 0;
+    auto e = t->second.find(dst);
+    return e == t->second.end() || e->second.hops >= RipInfinity ? 0 : e->second.via;
+}
+
+std::vector<int> Sim::path(int src, int dst)
+{
+    if (protocol_ == Protocol::Ospf) return routes(src).pathTo(dst);
+    std::vector<int> way{src};
+    std::set<int> seen{src};
+    while (way.back() != dst) {
+        const int next = nextHop(way.back(), dst);
+        if (!next || !seen.insert(next).second) return {};
+        way.push_back(next);
+    }
+    return way;
+}
+
+int Sim::distance(int src, int dst)
+{
+    const auto way = path(src, dst);
+    if (way.empty()) return -1;
+    if (protocol_ == Protocol::Rip) {
+        int hops = 0;
+        for (int v : way) hops += v != src && net.node(v)->type == Device::Router;
+        return hops;
+    }
+    return routes(src).dist[dst];
+}
+
+int Sim::probe(int src, int dst, int ttl)
+{
+    const Node *a = net.node(src), *b = net.node(dst);
+    if (!a || !b || !a->up || src == dst) return 0;
+    const int first = nextHop(src, dst);
+    if (!first) return 0;
+    const int id = nextProbe_++;
+    probes_[id] = {src, dst, now};
+    Packet p;
+    p.kind = Kind::Echo;
+    p.flow = id;
+    p.bytes = 64;
+    p.src = src;
+    p.dst = dst;
+    p.ttl = ttl;
+    p.born = now;
+    enqueue(p, src, first, now);
+    return id;
+}
+
+void Sim::sendProbeReply(const Packet &echo, int from, Kind kind)
+{
+    Packet p;
+    p.kind = kind;
+    p.flow = echo.flow;
+    p.bytes = 64;
+    p.src = from;
+    p.dst = echo.src;
+    p.born = echo.arrive;
+    forward(p, from, echo.arrive);
+}
+
+// ---- RIP: every router tells its neighbours how far everything is ----
+
+// Computers plugged straight into a router or a switch are known without asking.
+void Sim::ripConnected(int node)
+{
+    rip_[node][node] = {0, node, now};
+    for (int id : net.linksOf(node)) {
+        const Link *l = net.link(id);
+        const Node *o = net.node(l->other(node));
+        if (net.usable(*l) && o->host()) rip_[node][o->id] = {0, o->id, now};
+    }
+}
+
+void Sim::ripInit(bool learnAll)
+{
+    rip_.clear();
+    ripDue_.clear();
+    int k = 0;
+    for (const auto &n : net.nodes) {
+        if (n.host() || !n.up) continue;
+        ripConnected(n.id);
+        ripDue_[n.id] = now + (learnAll ? 200 + k * 97 % int(RipPeriodMs) : k * 53 % 400);
+        ++k;
+    }
+    if (!learnAll) return;
+    // Bellman-Ford rounds, as if the updates had already travelled everywhere
+    for (int round = 0; round < RipInfinity; ++round)
+        for (const auto &l : net.links) {
+            if (!net.usable(l)) continue;
+            for (int dir = 0; dir < 2; ++dir) {
+                const int from = dir ? l.b : l.a, to = dir ? l.a : l.b;
+                const Node *f = net.node(from);
+                if (f->host() || net.node(to)->host()) continue;
+                for (const auto &[dst, e] : rip_[from]) {
+                    if (e.via == to) continue;
+                    const int hops = e.hops + (f->type == Device::Router ? 1 : 0);
+                    auto &mine = rip_[to][dst];
+                    if (hops < mine.hops) mine = {hops, from, now};
+                }
+            }
+        }
+}
+
+void Sim::ripSend(int node)
+{
+    for (int id : net.linksOf(node)) {
+        const Link *l = net.link(id);
+        const int to = l->other(node);
+        if (!net.usable(*l) || net.node(to)->host()) continue;
+        Packet p;
+        p.kind = Kind::Rip;
+        p.src = node;
+        p.dst = to;
+        p.born = now;
+        for (const auto &[dst, e] : rip_[node])   // split horizon with poisoned reverse
+            p.vector.push_back({dst, e.via == to ? RipInfinity : e.hops});
+        p.bytes = 32 + 8 * int(p.vector.size());
+        enqueue(p, node, to, now);
+    }
+}
+
+void Sim::ripChanged(int node)
+{
+    flooding_ = true;
+    ripDue_[node] = std::min(ripDue_.count(node) ? ripDue_[node] : now + RipPeriodMs, now + 150);
+}
+
+void Sim::ripReceive(const Packet &p)
+{
+    const Node *from = net.node(p.from), *me = net.node(p.to);
+    if (!from || me->host()) return;
+    const int step = from->type == Device::Router ? 1 : 0;
+    bool changed = false;
+    for (const auto &[dst, theirs] : p.vector) {
+        if (dst == p.to) continue;
+        const int hops = std::min(RipInfinity, theirs + step);
+        auto &mine = rip_[p.to][dst];
+        if (mine.via == p.from) {
+            mine.heard = now;
+            if (mine.hops != hops) { mine.hops = hops; changed = true; }
+        } else if (hops < mine.hops) {
+            mine = {hops, p.from, now};
+            changed = true;
+        }
+    }
+    if (changed) {
+        lastChange = now;
+        ripChanged(p.to);
+    }
+}
+
+void Sim::ripTick()
+{
+    for (const auto &n : net.nodes) {
+        if (n.host() || !n.up) continue;
+        auto due = ripDue_.find(n.id);
+        if (due == ripDue_.end()) due = ripDue_.emplace(n.id, now + 100).first;
+        if (due->second > now) continue;
+        due->second = now + RipPeriodMs;
+        for (auto &[dst, e] : rip_[n.id])   // a route nobody repeats dies
+            if (e.via != n.id && e.via != dst && e.hops < RipInfinity && now - e.heard > 3.2 * RipPeriodMs) {
+                e.hops = RipInfinity;
+                lastChange = now;
+                flooding_ = true;
+            }
+        ripConnected(n.id);
+        ripSend(n.id);
     }
 }
 

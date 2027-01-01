@@ -1,23 +1,24 @@
 pragma Singleton
 import QtQuick
 
-// Design tokens: "Data-Dense Dashboard" layout with the "Developer Tool" palette.
+// Design tokens: the bright neon palette Denys chose.
 QtObject {
-    readonly property color background: "#0f172a"
-    readonly property color card: "#1b2336"
-    readonly property color muted: "#272f42"
-    readonly property color secondary: "#334155"
-    readonly property color border: "#334155"
-    readonly property color foreground: "#f8fafc"
-    readonly property color mutedText: "#94a3b8"
-    readonly property color accent: "#22c55e"
-    readonly property color accentText: "#0f172a"
-    readonly property color info: "#38bdf8"
-    readonly property color warning: "#fbbf24"
-    readonly property color violet: "#a78bfa"
-    readonly property color rose: "#f472b6"
-    readonly property color destructive: "#ef4444"
+    readonly property color background: "#040a12"
+    readonly property color card: "#0a1326"
+    readonly property color muted: "#14203a"
+    readonly property color secondary: "#1d3258"
+    readonly property color border: "#1d3258"
+    readonly property color foreground: "#eaf4ff"
+    readonly property color mutedText: "#8ea6cf"
+    readonly property color accent: "#2de2e6"
+    readonly property color accentText: "#03121a"
+    readonly property color info: "#4d9fff"
+    readonly property color warning: "#ffbe3c"
+    readonly property color violet: "#a078ff"
+    readonly property color rose: "#ff3d8e"
+    readonly property color destructive: "#ff4c56"
     readonly property color ring: "#ffffff"
+    readonly property color good: "#46f096"
 
     readonly property string sans: "IBM Plex Sans"
     readonly property string mono: "JetBrains Mono"
