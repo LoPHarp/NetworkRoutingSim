@@ -1,55 +1,40 @@
-# Network Routing Simulator
+# Network Routing Simulator 2.0
 
-![C++](https://img.shields.io/badge/c++-%2300599C.svg?style=for-the-badge&logo=c%2B%2B&logoColor=white)
-![Qt](https://img.shields.io/badge/Qt-%23217346.svg?style=for-the-badge&logo=Qt&logoColor=white)
-![License](https://img.shields.io/badge/license-MIT-blue.svg?style=for-the-badge)
+A living map of a computer network: routers learn the topology from each other, Dijkstra picks the paths, packets fly along the cables, cables break and the network finds a way around.
 
-A powerful visualization tool for simulating data packet routing in complex network topologies based on Link-State algorithms.
+![Main window](screenshots/main.png)
 
-![Main Screenshot](screenshots/main.png)
+## What it does
 
-## Overview
+- **Link-state routing.** Every router keeps its own database. Watch the messages spread, then run Dijkstra step by step.
+- **Two ways to send.** Datagrams (routed hop by hop, lost means lost) and a virtual circuit (handshake, sliding window, acknowledgements, retransmission).
+- **Three route metrics.** Link cost, number of hops, or load-aware cost that steers around busy cables.
+- **Failures.** Cut a cable or switch off a router during a transfer, or turn on random failures.
+- **Background traffic** with queues, congestion and drops.
+- **Live charts** of throughput, delay, delivered and lost packets, and the busiest cables.
+- **Analysis charts** measured on a hidden copy of your network: packet size and line errors against overhead, time and delivery.
+- **Editor.** Add, move and remove routers and cables, change weights and duplex mode, save and open networks, export results to CSV.
+- Interface in English, Russian, Ukrainian and Greek.
 
-This project simulates the operation of a computer network consisting of multiple regions. It visualizes the pathfinding process using **Dijkstra's Algorithm** and analyzes network performance under different conditions (MTU size, error rates, connection types).
+![Analysis](screenshots/analysis.png)
 
-The application allows users to build custom topologies, send packets between nodes, and observe the routing process in real-time with animated packet transmission.
+## Build
 
-## Key Features
+Needs CMake, a C++17 compiler and Qt 6.4 or newer (Widgets, Quick, Quick Controls 2).
 
-* **Topology Generation:** Automatically generates a 3-region network structure (27+ nodes) or allows manual creation.
-* **Routing Algorithms:**
-    * Dijkstra's Algorithm (Shortest Path).
-    * Metrics support: Link Cost (Weight) vs. Hop Count.
-* **Transmission Modes:**
-    * **Datagram Mode:** Fast, connectionless packet switching.
-    * **Virtual Circuit:** Reliable connection-oriented transmission (Handshake -> Data -> Disconnect).
-* **Real-time Simulation:**
-    * Visual packet movement animation.
-    * Packet loss simulation and ARQ (Automatic Repeat Request) retransmission.
-    * Support for Duplex and Half-Duplex links.
-* **Analytics:**
-    * Detailed logs of transmission events.
-    * Graphs for analyzing Service Traffic vs. MTU and Error Rate impact.
+```sh
+cmake -S . -B build
+cmake --build build -j
+./build/NetworkRoutingSim
+ctest --test-dir build
+```
 
-## Tech Stack
+The simulation itself (`src/core`) is plain C++ with no Qt, so it is tested on its own.
 
-* **Language:** C++
-* **Framework:** Qt 6 (Widgets, Charts, Core, Gui)
-* **Build System:** CMake / QMake
+## Keys and mouse
 
-## Gallery
+`Enter` sends, `Space` pauses. Right click cuts or repairs. The wheel zooms, dragging moves routers or the map.
 
-### 1. Packet Transmission Simulation
-Visual representation of packets traveling through the network.
-![Simulation](screenshots/sim.png)
+## Version 1
 
-### 2. Traffic Analysis
-Built-in charts to analyze the efficiency of different MTU sizes.
-![Charts](screenshots/charts.png)
-
-## Documentation
-
-For a detailed explanation of the algorithms and research results, please refer to the [Project Report (PDF)](docs/Report.pdf).
-
----
-*This project was developed as a Course Work for the "Computer Networks" discipline.*
+The first version (course work for "Computer Networks", with the [report](docs/Report.pdf)) is on the `main` branch.

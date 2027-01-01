@@ -26,3 +26,6 @@ Makefile*
 # Executables
 *.exe
 *.app
+
+# build output
+/build/

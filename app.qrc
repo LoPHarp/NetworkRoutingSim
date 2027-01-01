@@ -1,0 +1,8 @@
+<RCC>
+    <qresource prefix="/">
+        <file>qml/Main.qml</file>
+        <file>qml/NButton.qml</file>
+        <file>qml/NSlider.qml</file>
+        <file>qml/Panel.qml</file>
+    </qresource>
+</RCC>
