@@ -30,8 +30,8 @@ public:
     {
         p->setRenderHint(QPainter::Antialiasing);
         const double w = width(), h = height();
-        p->setFont(QFont("Inter", 9, QFont::DemiBold));
-        p->setPen(QColor(214, 228, 255));
+        p->setFont(font("IBM Plex Sans", 12, true));
+        p->setPen(QColor(248, 250, 252));
         p->drawText(QRectF(10, 6, w - 20, 16), Qt::AlignLeft | Qt::AlignVCenter, title_);
 
         // legend with the latest value of each line
@@ -44,7 +44,7 @@ public:
             p->drawText(QRectF(right - tw, 22, tw + 2, 14), Qt::AlignRight, text);
             right -= tw + 12;
         };
-        p->setFont(QFont("Inter", 8));
+        p->setFont(font("JetBrains Mono", 10));
         legend(nameB_, b_, colorB_);
         legend(nameA_, a_, colorA_);
 
@@ -53,12 +53,12 @@ public:
         for (const auto &v : b_) top = std::max(top, v.toDouble());
         top = nice(bars_ ? std::max(top, 10.0) : top);
         const QRectF r(38, 40, w - 48, h - (labels_.isEmpty() ? 48 : 58));
-        p->setFont(QFont("Inter", 7));
+        p->setFont(font("JetBrains Mono", 9));
         for (int i = 0; i <= 3; ++i) {
             const double y = r.bottom() - r.height() * i / 3;
-            p->setPen(QColor(70, 100, 150, 60));
+            p->setPen(QPen(QColor(71, 85, 105, 90), 1, i ? Qt::DashLine : Qt::SolidLine));
             p->drawLine(QPointF(r.left(), y), QPointF(r.right(), y));
-            p->setPen(QColor(130, 150, 185));
+            p->setPen(QColor(148, 163, 184));
             p->drawText(QRectF(0, y - 7, r.left() - 5, 14), Qt::AlignRight | Qt::AlignVCenter, number(top * i / 3));
         }
         if (a_.isEmpty()) return;
@@ -76,7 +76,7 @@ public:
                 p->setPen(Qt::NoPen);
                 p->setBrush(g);
                 p->drawRoundedRect(bar, 3, 3);
-                p->setPen(QColor(150, 170, 205));
+                p->setPen(QColor(148, 163, 184));
                 if (i < labels_.size())
                     p->drawText(QRectF(r.left() + slot * i - 5, r.bottom() + 3, slot + 10, 12), Qt::AlignCenter,
                                 labels_[i].toString());
@@ -87,12 +87,12 @@ public:
         const bool live = labels_.isEmpty();
         const int n = live ? 80 : int(labels_.size());
         if (!live) {
-            p->setPen(QColor(130, 150, 185));
+            p->setPen(QColor(148, 163, 184));
             for (int i = 0; i < n; i += 2)
                 p->drawText(QRectF(r.left() + r.width() * i / (n - 1) - 20, r.bottom() + 3, 40, 12), Qt::AlignCenter,
                             labels_[i].toString());
         }
-        auto draw = [&](const QVariantList &d, QColor c) {
+        auto draw = [&](const QVariantList &d, QColor c, bool second) {
             if (d.size() < 2) return;
             QPainterPath line;
             const int shift = live ? n - int(d.size()) : 0;
@@ -114,22 +114,32 @@ public:
             g.setColorAt(0, c1);
             g.setColorAt(1, c0);
             p->fillPath(area, g);
-            QColor soft = c;
-            soft.setAlphaF(0.22);
-            p->strokePath(line, QPen(soft, 6, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
-            p->strokePath(line, QPen(c, 1.8, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+            // old values fade out, the newest one is the brightest
+            QLinearGradient age(first.x(), 0, last.x(), 0);
+            QColor old = c;
+            old.setAlphaF(live ? 0.25 : 1.0);
+            age.setColorAt(0, old);
+            age.setColorAt(1, c);
+            p->strokePath(line, QPen(QBrush(age), 1.8, second ? Qt::DashLine : Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
             p->setPen(Qt::NoPen);
             p->setBrush(c);
             p->drawEllipse(last, 2.8, 2.8);
         };
-        draw(a_, colorA_);
-        draw(b_, colorB_);
+        draw(a_, colorA_, false);
+        draw(b_, colorB_, true);
     }
 
 signals:
     void changed();
 
 private:
+    static QFont font(const char *family, int px, bool bold = false)
+    {
+        QFont f(family);
+        f.setPixelSize(px);
+        f.setWeight(bold ? QFont::DemiBold : QFont::Normal);
+        return f;
+    }
     static double nice(double v)
     {
         if (v <= 0) return 1;
@@ -148,5 +158,5 @@ private:
     QString title_, nameA_, nameB_;
     QVariantList a_, b_, labels_;
     bool bars_ = false;
-    QColor colorA_{45, 226, 230}, colorB_{255, 61, 142};
+    QColor colorA_{56, 189, 248}, colorB_{244, 114, 182};
 };

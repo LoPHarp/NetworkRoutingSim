@@ -1,5 +1,5 @@
 import QtQuick
-import QtQuick.Controls
+import QtQuick.Controls.Basic
 
 Column {
     id: root
@@ -13,23 +13,24 @@ Column {
     spacing: 0
     Item {
         width: root.width; height: 16
-        Text { text: root.label; color: "#8ea6cf"; font.pixelSize: 11 }
-        Text { anchors.right: parent.right; text: root.value.toFixed(root.decimals); color: "#2de2e6"; font.pixelSize: 12; font.bold: true }
+        Text { text: root.label; color: Theme.mutedText; font.family: Theme.sans; font.pixelSize: Theme.small }
+        Text { anchors.right: parent.right; text: root.value.toFixed(root.decimals); color: Theme.foreground; font.family: Theme.mono; font.pixelSize: Theme.body }
     }
     Slider {
         id: s
         width: root.width; height: 20; padding: 0
         from: root.from; to: root.to; stepSize: root.step
         value: root.value
+        Accessible.name: root.label
         onMoved: root.moved(value)
         background: Rectangle {
-            y: 8; width: s.width; height: 4; radius: 2; color: "#17253f"
-            Rectangle { width: s.visualPosition * parent.width; height: 4; radius: 2; color: "#2de2e6" }
+            y: 8; width: s.width; height: 4; radius: 2; color: Theme.muted
+            Rectangle { width: s.visualPosition * parent.width; height: 4; radius: 2; color: Theme.accent }
         }
         handle: Rectangle {
             x: s.visualPosition * (s.width - width); y: 3
-            width: 14; height: 14; radius: 7; color: "#03121a"
-            border.color: "#2de2e6"; border.width: s.pressed ? 4 : 3
+            width: 14; height: 14; radius: 7; color: Theme.foreground
+            border.color: s.visualFocus ? Theme.ring : Theme.accent; border.width: s.pressed || s.visualFocus ? 4 : 3
         }
     }
 }

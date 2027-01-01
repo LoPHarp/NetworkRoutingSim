@@ -1,33 +1,41 @@
 import QtQuick
-import QtQuick.Controls
+import QtQuick.Controls.Basic
 
 Button {
     id: b
-    property color accent: "#2de2e6"
+    property color accent: Theme.accent
     property bool solid: false
-    implicitHeight: 30
-    font.pixelSize: 12
-    font.weight: Font.DemiBold
+    property string glyph: ""
+    implicitHeight: 32
+    leftPadding: 8; rightPadding: 8
     hoverEnabled: true
-    leftPadding: 4; rightPadding: 4
-    contentItem: Text {
-        text: b.text; font: b.font
-        color: b.solid || b.checked ? "#03121a" : "#d6e4ff"
-        horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter
-        fontSizeMode: Text.HorizontalFit; minimumPixelSize: 9
-        elide: Text.ElideRight
-    }
-    background: Rectangle {
-        radius: 8
-        color: b.solid || b.checked ? b.accent : Qt.rgba(b.accent.r, b.accent.g, b.accent.b, b.down ? 0.3 : b.hovered ? 0.16 : 0.06)
-        border.color: Qt.rgba(b.accent.r, b.accent.g, b.accent.b, b.hovered || b.checked ? 0.95 : 0.35)
-        Behavior on color { ColorAnimation { duration: 140 } }
-        Rectangle {
-            anchors.fill: parent; anchors.margins: -3; radius: 11; color: "transparent"
-            border.width: 3; border.color: b.accent
-            opacity: b.solid ? (b.hovered ? 0.45 : 0.22) : 0
+    font.family: Theme.sans
+    font.pixelSize: Theme.body
+    font.weight: Font.Medium
+    Accessible.name: text
+    readonly property color ink: solid ? Theme.accentText : checked ? accent : Theme.foreground
+
+    contentItem: Item {
+        implicitWidth: row.implicitWidth
+        Row {
+            id: row
+            anchors.centerIn: parent
+            spacing: 6
+            Icon { visible: b.glyph !== ""; name: b.glyph; color: b.ink; anchors.verticalCenter: parent.verticalCenter; width: 14; height: 14 }
+            Text {
+                text: b.text; color: b.ink; font: b.font
+                width: Math.min(implicitWidth, b.availableWidth - (b.glyph !== "" ? 20 : 0))
+                fontSizeMode: Text.HorizontalFit; minimumPixelSize: 9; elide: Text.ElideRight
+            }
         }
     }
-    scale: down ? 0.97 : 1
-    Behavior on scale { NumberAnimation { duration: 90 } }
+    background: Rectangle {
+        radius: 6
+        color: b.solid ? (b.down ? "#16a34a" : b.hovered ? "#4ade80" : b.accent)
+             : b.checked ? Qt.rgba(b.accent.r, b.accent.g, b.accent.b, 0.16)
+             : b.down ? Theme.secondary : b.hovered ? Theme.muted : "transparent"
+        border.width: b.visualFocus ? 2 : 1
+        border.color: b.visualFocus ? Theme.ring : b.checked || b.solid ? b.accent : Theme.border
+        Behavior on color { ColorAnimation { duration: 150 } }
+    }
 }

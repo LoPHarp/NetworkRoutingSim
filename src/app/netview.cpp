@@ -7,8 +7,59 @@
 
 using namespace net;
 
-static const QColor Cyan(45, 226, 230), Blue(77, 159, 255), Pink(255, 61, 142), Amber(255, 190, 60),
-    Green(70, 240, 150), Red(255, 76, 86), Violet(160, 120, 255), Dim(90, 112, 150);
+// Slate surfaces with one green accent; state is always shown by shape or mark too.
+static const QColor Accent(34, 197, 94), Sky(56, 189, 248), Rose(244, 114, 182), Amber(251, 191, 36),
+    Red(239, 68, 68), Violet(167, 139, 250), Dim(100, 116, 139), Ink(248, 250, 252), Card(27, 35, 54),
+    Edge(71, 85, 105), Faint(148, 163, 184);
+
+static QFont mono(double px, bool bold = false)
+{
+    QFont f("JetBrains Mono");
+    f.setPixelSize(std::max(7, int(std::lround(px))));
+    f.setBold(bold);
+    return f;
+}
+
+// A router: a rounded chassis, two antennas, the four-way routing mark and a status lamp.
+static void drawRouter(QPainter *p, QPointF c, double k, QColor line, bool up)
+{
+    const QRectF body(c.x() - 19 * k, c.y() - 12 * k, 38 * k, 27 * k);
+    p->setPen(QPen(line, 1.5 * k, Qt::SolidLine, Qt::RoundCap));
+    for (int side : {-1, 1}) {
+        const QPointF foot(c.x() + side * 12 * k, body.top()), tip(c.x() + side * 17 * k, body.top() - 9 * k);
+        p->drawLine(foot, tip);
+        p->setBrush(line);
+        p->drawEllipse(tip, 1.4 * k, 1.4 * k);
+    }
+    QLinearGradient g(body.topLeft(), body.bottomLeft());
+    g.setColorAt(0, QColor(51, 65, 85));
+    g.setColorAt(1, QColor(27, 35, 54));
+    p->setBrush(g);
+    p->drawRoundedRect(body, 7 * k, 7 * k);
+    p->setBrush(Qt::NoBrush);
+    const QPointF m(c.x() - 3 * k, c.y() + 1.5 * k);
+    p->setPen(QPen(up ? Ink : Red, 1.5 * k, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+    auto arrow = [&](double dx, double dy, double from, double to) {   // head at `to`
+        const QPointF d(dx, dy), n(-dy, dx), a = m + d * from * k, b = m + d * to * k;
+        const double back = to > from ? -2.6 * k : 2.6 * k;
+        p->drawLine(a, b);
+        p->drawLine(b, b + d * back + n * 2.4 * k);
+        p->drawLine(b, b + d * back - n * 2.4 * k);
+    };
+    if (up) {   // two arrows go out sideways, two come in from above and below
+        arrow(1, 0, 2.5, 9);
+        arrow(-1, 0, 2.5, 9);
+        arrow(0, 1, 9, 3);
+        arrow(0, -1, 9, 3);
+    } else {
+        p->drawLine(m + QPointF(-5 * k, -5 * k), m + QPointF(5 * k, 5 * k));
+        p->drawLine(m + QPointF(-5 * k, 5 * k), m + QPointF(5 * k, -5 * k));
+    }
+    p->setPen(Qt::NoPen);
+    p->setBrush(up ? Accent : Red);
+    p->drawEllipse(QPointF(body.right() - 5.5 * k, body.bottom() - 5.5 * k), 2.2 * k, 2.2 * k);
+    p->setBrush(Qt::NoBrush);
+}
 
 static QColor alpha(QColor c, double a)
 {
@@ -52,9 +103,9 @@ void NetView::fit()
         x0 = std::min(x0, n.x); y0 = std::min(y0, n.y);
         x1 = std::max(x1, n.x); y1 = std::max(y1, n.y);
     }
-    zoom_ = std::min((width() - 90) / std::max(200.0, x1 - x0), (height() - 90) / std::max(150.0, y1 - y0));
+    zoom_ = std::min((width() - 100) / std::max(200.0, x1 - x0), (height() - 150) / std::max(150.0, y1 - y0));
     zoom_ = std::clamp(zoom_, 0.25, 1.6);
-    pan_ = QPointF(width() / 2, height() / 2) - QPointF((x0 + x1) / 2, (y0 + y1) / 2) * zoom_;
+    pan_ = QPointF(width() / 2, height() / 2 + 18) - QPointF((x0 + x1) / 2, (y0 + y1) / 2) * zoom_;
     userView_ = false;
     update();
 }
@@ -82,25 +133,37 @@ void NetView::paint(QPainter *p)
     if (!app_) return;
     Sim &sim = app_->sim;
     const double t = app_->clock();
-    const double k = std::clamp(zoom_ * 1.4, 0.85, 1.6);   // size of things
+    const double k = std::clamp(zoom_ * 1.35, 0.8, 1.6);   // size of things
     p->setRenderHint(QPainter::Antialiasing);
     p->setRenderHint(QPainter::SmoothPixmapTransform);
 
-    // grid
-    const double step = 60 * zoom_;
-    p->setPen(QPen(QColor(40, 70, 120, 38), 1));
-    for (double x = std::fmod(pan_.x(), step); x < width(); x += step) p->drawLine(QPointF(x, 0), QPointF(x, height()));
-    for (double y = std::fmod(pan_.y(), step); y < height(); y += step) p->drawLine(QPointF(0, y), QPointF(width(), y));
+    // dotted grid, as on a drafting board
+    const double step = 32 * std::max(0.6, zoom_);
+    p->setPen(QPen(QColor(71, 85, 105, 110), 1.6, Qt::SolidLine, Qt::RoundCap));
+    for (double x = std::fmod(pan_.x(), step); x < width(); x += step)
+        for (double y = std::fmod(pan_.y(), step); y < height(); y += step) p->drawPoint(QPointF(x, y));
 
-    // soft cloud behind every region
-    std::map<int, std::pair<QPointF, int>> regions;
+    // every regional network gets its own labelled area
+    std::map<int, QRectF> regions;
     for (const auto &n : sim.net.nodes) {
-        regions[n.region].first += toScreen(n);
-        ++regions[n.region].second;
+        const QPointF c = toScreen(n);
+        const QRectF r(c.x() - 34, c.y() - 34, 68, 72);
+        auto it = regions.find(n.region);
+        if (it == regions.end()) regions.emplace(n.region, r);
+        else it->second = it->second.united(r);
     }
-    static const QColor regionColor[] = {Blue, Violet, Cyan, Green, Pink};
-    for (const auto &[id, r] : regions)
-        glow(p, r.first / r.second, 330 * zoom_, regionColor[unsigned(id) % 5], 0.16);
+    static const QColor regionColor[] = {Sky, Violet, Accent, Amber, Rose};
+    for (const auto &[id, r] : regions) {
+        if (id > 4 || (id == 3 && r.width() < 90)) continue;
+        const QColor c = regionColor[unsigned(id) % 5];
+        p->setPen(QPen(alpha(c, 0.28), 1));
+        p->setBrush(alpha(c, 0.045));
+        p->drawRoundedRect(r, 16, 16);
+        p->setBrush(Qt::NoBrush);
+        p->setPen(alpha(c, 0.85));
+        p->setFont(mono(10, true));
+        p->drawText(r.adjusted(12, 8, -8, -8), Qt::AlignLeft | Qt::AlignTop, QString("LAN %1").arg(id + 1));
+    }
 
     // which cables are on the chosen route
     const std::vector<int> path = app_->highlightPath();
@@ -127,14 +190,14 @@ void NetView::paint(QPainter *p)
         const QPointF p1 = toScreen(*a), p2 = toScreen(*b);
         const bool alive = sim.net.usable(l);
         const double load = sim.linkLoad[l.id];
-        QColor c = load < 0.5 ? mix(Dim, Amber, load * 2) : mix(Amber, Pink, load * 2 - 1);
+        QColor c = load < 0.5 ? mix(Dim, Amber, load * 2) : mix(Amber, Red, load * 2 - 1);
         const int route = settled < 0 ? onPath(l) : 0;
         bool tree = false;
         if (settled >= 0) {
             const auto &r = app_->explainRoutes;
             tree = (l.b < int(done.size()) && done[l.b] && r.parent[l.b] == l.a)
                    || (l.a < int(done.size()) && done[l.a] && r.parent[l.a] == l.b);
-            if (tree) c = Green;
+            if (tree) c = Accent;
         }
         if (!alive) {
             const QPointF mid = (p1 + p2) / 2, gap = (p2 - p1) * 0.09;
@@ -147,16 +210,16 @@ void NetView::paint(QPainter *p)
             }
         } else {
             QPen pen(alpha(c, 0.16 + 0.2 * load), (9 + 7 * load) * k, Qt::SolidLine, Qt::RoundCap);
-            if (route || tree) pen = QPen(alpha(tree ? Green : Cyan, 0.24), 13 * k, Qt::SolidLine, Qt::RoundCap);
+            if (route || tree) pen = QPen(alpha(tree ? Accent : Sky, 0.24), 13 * k, Qt::SolidLine, Qt::RoundCap);
             p->setPen(pen);
             p->drawLine(p1, p2);
             pen = QPen(alpha(c, 0.8), (1.6 + 1.6 * load) * k, Qt::SolidLine, Qt::RoundCap);
             if (l.half) pen.setDashPattern({5, 4});
-            if (tree) pen.setColor(Green);
+            if (tree) pen.setColor(Accent);
             p->setPen(pen);
             p->drawLine(p1, p2);
             if (route) {   // light running along the route, in its direction
-                QPen run(Cyan, 2.8 * k, Qt::SolidLine, Qt::RoundCap);
+                QPen run(Sky, 2.8 * k, Qt::SolidLine, Qt::RoundCap);
                 run.setDashPattern({2, 5});
                 run.setDashOffset(-route * t * 14);
                 p->setPen(run);
@@ -171,11 +234,11 @@ void NetView::paint(QPainter *p)
         const QPointF mid = (p1 + p2) / 2;
         const QRectF box(mid.x() - 11 * k, mid.y() - 8 * k, 22 * k, 16 * k);
         p->setPen(QPen(alpha(alive ? c : Red, 0.7), 1));
-        p->setBrush(QColor(8, 14, 28, 235));
+        p->setBrush(QColor(15, 23, 42, 240));
         p->drawRoundedRect(box, 5 * k, 5 * k);
         p->setBrush(Qt::NoBrush);
-        p->setPen(alive ? QColor(210, 226, 255) : Red);
-        p->setFont(QFont("Inter", std::max(1, int(8.5 * k)), QFont::DemiBold));
+        p->setPen(alive ? Ink : Red);
+        p->setFont(mono(10 * k));
         p->drawText(box, Qt::AlignCenter, QString::number(l.weight));
         if (const int q = sim.queued(l.id); q > 1) {
             p->setPen(Amber);
@@ -193,26 +256,34 @@ void NetView::paint(QPainter *p)
         const double len = std::max(1.0, std::hypot(d.x(), d.y()));
         const QPointF side(-d.y() / len * 4 * k, d.x() / len * 4 * k);   // two directions do not overlap
         const QPointF at = p1 + d * f + side;
-        if (pk.kind == Kind::Lsa) {
-            const double rr = (4 + 2 * std::sin(t * 12)) * k;
-            p->setPen(QPen(alpha(Green, 0.9), 1.4 * k));
-            p->drawEllipse(at, rr, rr);
+        if (pk.kind == Kind::Lsa) {   // routing news: a small ring
+            p->setPen(QPen(Accent, 1.5 * k));
+            p->drawEllipse(at, 3.6 * k, 3.6 * k);
             continue;
         }
-        const QColor c = pk.kind == Kind::Data ? Amber : pk.kind == Kind::Ack ? Green
-                         : pk.kind == Kind::Fin ? Pink : Violet;
+        const QColor c = pk.kind == Kind::Data ? Amber : pk.kind == Kind::Ack ? Accent
+                         : pk.kind == Kind::Fin ? Rose : Violet;
         const double fade = pk.lostAt >= 0 ? 1 - f / std::max(0.05, pk.lostAt) * 0.6 : 1;
-        const QPointF tail = p1 + d * std::max(0.0, f - 26 * k / len) + side;
+        const QPointF tail = p1 + d * std::max(0.0, f - 24 * k / len) + side;
         QLinearGradient g(tail, at);
         g.setColorAt(0, alpha(c, 0));
-        g.setColorAt(1, alpha(c, 0.9 * fade));
-        p->setPen(QPen(QBrush(g), (pk.kind == Kind::Data ? 5 : 3) * k, Qt::SolidLine, Qt::RoundCap));
+        g.setColorAt(1, alpha(c, 0.7 * fade));
+        p->setPen(QPen(QBrush(g), 3 * k, Qt::SolidLine, Qt::RoundCap));
         p->drawLine(tail, at);
-        glow(p, at, (pk.kind == Kind::Data ? 15 : 10) * k, c, fade);
-        p->setPen(Qt::NoPen);
-        p->setBrush(alpha(mix(c, Qt::white, 0.5), fade));
-        const double r = (pk.kind == Kind::Data ? 4 : 2.8) * k;
-        p->drawEllipse(at, r, r);
+        p->setPen(QPen(alpha(Card, fade), 1));
+        p->setBrush(alpha(c, fade));
+        if (pk.kind == Kind::Data) {   // an envelope
+            const QRectF env(at.x() - 7 * k, at.y() - 5 * k, 14 * k, 10 * k);
+            p->drawRoundedRect(env, 2 * k, 2 * k);
+            p->setPen(QPen(alpha(Card, fade), 1.2 * k));
+            p->drawLine(env.topLeft(), QPointF(at.x(), at.y() + 1 * k));
+            p->drawLine(env.topRight(), QPointF(at.x(), at.y() + 1 * k));
+        } else if (pk.kind == Kind::Ack) {   // a dot
+            p->drawEllipse(at, 3.6 * k, 3.6 * k);
+        } else {   // connection control: a diamond
+            const double r = 5 * k;
+            p->drawPolygon(QPolygonF({at + QPointF(0, -r), at + QPointF(r, 0), at + QPointF(0, r), at + QPointF(-r, 0)}));
+        }
         p->setBrush(Qt::NoBrush);
     }
 
@@ -221,33 +292,31 @@ void NetView::paint(QPainter *p)
         const QPointF c = toScreen(n);
         const bool isSrc = n.id == app_->srcNode(), isDst = n.id == app_->dstNode();
         const bool seen = settled >= 0 && n.id < int(done.size()) && done[n.id];
-        QColor col = !n.up ? Red : isSrc ? Cyan : isDst ? Pink : seen ? Green : Blue;
-        const double r = 15 * k;
-        glow(p, c, r * (isSrc || isDst || n.id == app_->selectedNode() ? 3.1 : 2.2), col, 0.75);
-        QPainterPath hex;
-        for (int i = 0; i < 6; ++i) {
-            const double a = M_PI / 3 * i + M_PI / 6;
-            const QPointF v = c + QPointF(std::cos(a), std::sin(a)) * r;
-            i ? hex.lineTo(v) : hex.moveTo(v);
-        }
-        hex.closeSubpath();
-        p->setBrush(QColor(9, 16, 34));
-        p->setPen(QPen(col, 2 * k));
-        p->drawPath(hex);
+        const QColor col = !n.up ? Red : isSrc ? Sky : isDst ? Rose : seen ? Accent : Edge;
+        if (isSrc || isDst || seen) glow(p, c, 34 * k, col, 0.4);
+        drawRouter(p, c, k, isSrc || isDst || seen || !n.up ? col : Faint, n.up);
+
+        const QString name = QString("R%1").arg(n.id) + (isSrc ? " ▲" : isDst ? " ▼" : "");
+        p->setFont(mono(10 * k, true));
+        const double w = p->fontMetrics().horizontalAdvance(name) + 8 * k;
+        const QRectF tag(c.x() - w / 2, c.y() + 18 * k, w, 14 * k);
+        p->setPen(Qt::NoPen);
+        p->setBrush(isSrc || isDst ? col : QColor(15, 23, 42, 220));
+        p->drawRoundedRect(tag, 4 * k, 4 * k);
         p->setBrush(Qt::NoBrush);
-        p->setPen(n.up ? QColor(235, 244, 255) : Red);
-        p->setFont(QFont("Inter", std::max(1, int(9 * k)), QFont::Bold));
-        p->drawText(QRectF(c.x() - r, c.y() - r, 2 * r, 2 * r), Qt::AlignCenter, n.up ? QString::number(n.id) : "✕");
+        p->setPen(isSrc || isDst ? QColor(15, 23, 42) : Ink);
+        p->drawText(tag, Qt::AlignCenter, name);
+
         if (n.id == app_->selectedNode() || n.id == linkFrom_) {   // turning ring
-            QPen ring(Qt::white, 1.5 * k);
+            QPen ring(Ink, 1.4 * k);
             ring.setDashPattern({6, 5});
             ring.setDashOffset(t * 10);
             p->setPen(ring);
-            p->drawEllipse(c, r * 1.55, r * 1.55);
+            p->drawEllipse(c, 30 * k, 30 * k);
         }
         if (seen) {
-            p->setPen(Green);
-            p->drawText(QRectF(c.x() - 30, c.y() - r - 17 * k, 60, 14 * k), Qt::AlignCenter,
+            p->setPen(Accent);
+            p->drawText(QRectF(c.x() - 30, c.y() - 34 * k, 60, 12 * k), Qt::AlignCenter,
                         QString::number(app_->explainRoutes.dist[n.id]));
         }
     }
@@ -255,17 +324,23 @@ void NetView::paint(QPainter *p)
     // arrivals and losses
     for (const Burst &b : app_->bursts) {
         const double age = (t - b.born) / 0.7;
-        const QColor col = b.good ? Green : Red;
+        const QColor col = b.good ? Accent : Red;
         p->setPen(QPen(alpha(col, 1 - age), 2));
-        const double r = (14 + 26 * age) * k;
-        p->drawEllipse(toScreen(b.at.x(), b.at.y()), r, r);
+        const double r = (20 + 22 * age) * k;
+        const QPointF c = toScreen(b.at.x(), b.at.y());
+        p->drawEllipse(c, r, r);
+        if (!b.good) {   // a loss is also a cross, not only red
+            const QPointF u = c + QPointF(22 * k, -22 * k);
+            p->drawLine(u + QPointF(-4, -4), u + QPointF(4, 4));
+            p->drawLine(u + QPointF(-4, 4), u + QPointF(4, -4));
+        }
     }
 }
 
 int NetView::nodeAt(QPointF s) const
 {
     for (const auto &n : app_->sim.net.nodes)
-        if (QLineF(s, toScreen(n)).length() < 22) return n.id;
+        if (QLineF(s, toScreen(n)).length() < 26) return n.id;
     return 0;
 }
 

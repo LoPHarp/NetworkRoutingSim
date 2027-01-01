@@ -1,8 +1,16 @@
 <RCC>
     <qresource prefix="/">
+        <file>fonts/IBMPlexSans-Regular.ttf</file>
+        <file>fonts/IBMPlexSans-Medium.ttf</file>
+        <file>fonts/IBMPlexSans-SemiBold.ttf</file>
+        <file>fonts/JetBrainsMono-Regular.ttf</file>
+        <file>fonts/JetBrainsMono-Bold.ttf</file>
         <file>qml/Main.qml</file>
         <file>qml/NButton.qml</file>
         <file>qml/NSlider.qml</file>
         <file>qml/Panel.qml</file>
+        <file>qml/Icon.qml</file>
+        <file>qml/Theme.qml</file>
+        <file>qml/qmldir</file>
     </qresource>
 </RCC>

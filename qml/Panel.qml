@@ -1,7 +1,7 @@
 import QtQuick
 
 Rectangle {
-    color: "#c40a1326"
-    radius: 12
-    border.color: "#1d3258"
+    color: Theme.card
+    radius: 8
+    border.color: Theme.border
 }
