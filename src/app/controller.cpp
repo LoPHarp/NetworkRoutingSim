@@ -212,38 +212,49 @@ QVariantMap Controller::counters() const
             {"nodes", int(sim.net.nodes.size())}, {"links", int(sim.net.links.size())}};
 }
 
+// one slice of simulated time
+void Controller::advance(double dt)
+{
+    std::vector<int> ends;
+    for (const auto &n : sim.net.nodes)
+        if (n.host()) ends.push_back(n.id);
+    if (ends.size() < 2)
+        for (const auto &n : sim.net.nodes) ends.push_back(n.id);
+    if (traffic_ && (trafficClock_ += dt) > 260 && ends.size() > 1 && sim.activeFlows() < 14) {
+        trafficClock_ = 0;
+        sim.send(ends[rng_() % ends.size()], ends[rng_() % ends.size()], Mode(rng_() % 2),
+                 600 + int(rng_() % 2400), mtu_, window_, true);
+    }
+    if (chaos_ && (chaosClock_ += dt) > 2600 && !sim.net.links.empty()) {
+        chaosClock_ = 0;
+        std::vector<int> broken, trunks;
+        for (const auto &l : sim.net.links) {
+            if (!l.up) broken.push_back(l.id);
+            if (sim.net.node(l.a)->type == Device::Router && sim.net.node(l.b)->type == Device::Router)
+                trunks.push_back(l.id);
+        }
+        if (broken.size() >= 3 || (!broken.empty() && rng_() % 2))
+            sim.setLinkUp(broken[rng_() % broken.size()], true);
+        else if (!trunks.empty())
+            sim.setLinkUp(trunks[rng_() % trunks.size()], false);
+    }
+    runJob();
+    sim.step(dt);
+    drain();
+    if ((sampleClock_ += dt) >= 250) { sample(sampleClock_); sampleClock_ = 0; }
+}
+
+void Controller::step()
+{
+    if (!paused_) return;
+    advance(5);
+    emit statsChanged();
+    emit frame();
+}
+
 void Controller::tick(double ms)
 {
-    if (!paused_) {
-        const double dt = ms * speed_;
-        std::vector<int> ends;
-        for (const auto &n : sim.net.nodes)
-            if (n.host()) ends.push_back(n.id);
-        if (ends.size() < 2)
-            for (const auto &n : sim.net.nodes) ends.push_back(n.id);
-        if (traffic_ && (trafficClock_ += dt) > 260 && ends.size() > 1 && sim.activeFlows() < 14) {
-            trafficClock_ = 0;
-            sim.send(ends[rng_() % ends.size()], ends[rng_() % ends.size()], Mode(rng_() % 2),
-                     600 + int(rng_() % 2400), mtu_, window_, true);
-        }
-        if (chaos_ && (chaosClock_ += dt) > 2600 && !sim.net.links.empty()) {
-            chaosClock_ = 0;
-            std::vector<int> broken, trunks;
-            for (const auto &l : sim.net.links) {
-                if (!l.up) broken.push_back(l.id);
-                if (sim.net.node(l.a)->type == Device::Router && sim.net.node(l.b)->type == Device::Router)
-                    trunks.push_back(l.id);
-            }
-            if (broken.size() >= 3 || (!broken.empty() && rng_() % 2))
-                sim.setLinkUp(broken[rng_() % broken.size()], true);
-            else if (!trunks.empty())
-                sim.setLinkUp(trunks[rng_() % trunks.size()], false);
-        }
-        runJob();
-        sim.step(dt);
-        drain();
-        if ((sampleClock_ += dt) >= 250) { sample(sampleClock_); sampleClock_ = 0; }
-    }
+    if (!paused_) advance(ms * speed_);
     const double now = clock();
     for (auto it = glows.begin(); it != glows.end();)
         it = now - it->second.born > 0.6 ? glows.erase(it) : std::next(it);

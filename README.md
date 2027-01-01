@@ -37,7 +37,7 @@ The simulation itself (`src/core`) is plain C++ with no Qt, so it is tested on i
 
 ## Keys and mouse
 
-`Enter` sends, `Space` pauses. Right click cuts or repairs. The wheel zooms, dragging moves routers or the map.
+`Enter` sends, `Space` pauses, `.` steps forward while paused. Right click cuts or repairs. The wheel zooms, dragging moves routers or the map.
 
 The model of link-state routing sends messages only when something changes; periodic hello packets are not simulated.
 

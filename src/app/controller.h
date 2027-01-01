@@ -108,6 +108,7 @@ public:
     void edited();   // the topology was changed by hand
 
     Q_INVOKABLE void send();
+    Q_INVOKABLE void step();   // while paused: move a few milliseconds on
     Q_INVOKABLE void generate(int regions, int perRegion);
     Q_INVOKABLE void relearn();
     Q_INVOKABLE void explain();
@@ -119,6 +120,7 @@ public:
     Q_INVOKABLE void open();
     Q_INVOKABLE void exportCsv();
     void tick(double ms);
+    void advance(double dt);
 
 signals:
     void langChanged();

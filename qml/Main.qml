@@ -19,6 +19,7 @@ ApplicationWindow {
 
     Shortcut { sequence: "Space"; enabled: !cmd.activeFocus; onActivated: app.paused = !app.paused }
     Shortcut { sequence: "Return"; enabled: !cmd.activeFocus; onActivated: app.send() }
+    Shortcut { sequence: "."; enabled: !cmd.activeFocus; onActivated: app.step() }
 
     ColumnLayout {
         anchors.fill: parent; anchors.margins: 10; spacing: 10
