@@ -84,4 +84,4 @@ This is a teaching model. Link-state routing sends messages only when something 
 
 ## Version 1
 
-The first version, course work for the subject “Computer Networks” with its [report](docs/Report.pdf), is on the `main` branch.
+The first version, course work for the subject “Computer Networks” with its [report](docs/Report.pdf), is on the `v1` branch.
